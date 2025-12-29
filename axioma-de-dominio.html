@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>XelCore // Interface</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --cyan: #00f3ff;
+            --cyan-dim: rgba(0, 243, 255, 0.1);
+            --red: #ff3c00;
+            --bg: #000000;
+            --grid-gap: 4px;
+            --anim-speed: 2s;
+            --anim-curve: cubic-bezier(0.19, 1, 0.22, 1);
+        }
+
+        * { box-sizing: border-box; user-select: none; cursor: none; }
+
+        body {
+            margin: 0; padding: 0;
+            background-color: var(--bg);
+            color: var(--cyan);
+            font-family: 'Rajdhani', sans-serif;
+            overflow: hidden;
+            height: 100vh; width: 100vw;
+        }
+
+        #interface-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 10;
+            display: flex; justify-content: center; align-items: center;
+            perspective: 1500px;
+            overflow: hidden;
+        }
+
+        /* VISTA HALCÓN: MATRIZ 10x10 */
+        #hawk-container {
+            width: 100%; height: 100%;
+            display: flex; justify-content: center; align-items: center;
+            transform-style: preserve-3d;
+            transition: transform var(--anim-speed) var(--anim-curve), opacity var(--anim-speed) var(--anim-curve);
+            will-change: transform, opacity;
+        }
+
+        #hawk-grid {
+            display: grid;
+            grid-template-columns: repeat(10, 1fr);
+            grid-template-rows: repeat(10, 1fr);
+            width: 90vw; height: 90vh;
+            gap: var(--grid-gap);
+            transform-style: preserve-3d;
+        }
+
+        .grid-cell {
+            border: 1px solid rgba(0, 243, 255, 0.15);
+            background: rgba(0, 5, 10, 0.85);
+            display: flex; justify-content: center; align-items: center;
+            flex-direction: column;
+            text-align: center;
+            position: relative;
+            overflow: hidden;
+            transition: border-color 0.2s, box-shadow 0.2s, background-color 0.2s, transform 0.2s;
+        }
+
+        .grid-cell.hovered {
+            border-color: var(--cyan);
+            background: rgba(0, 243, 255, 0.15);
+            box-shadow: 0 0 25px var(--cyan-dim);
+            z-index: 10;
+            transform: scale(1.1) translateZ(20px);
+        }
+
+        .grid-cell.selected {
+            border-color: var(--cyan);
+            background: rgba(0, 243, 255, 0.3);
+            box-shadow: 0 0 50px var(--cyan);
+            z-index: 20;
+            transform: scale(1.2) translateZ(50px);
+        }
+
+        .cell-label {
+            font-size: 0.5rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            pointer-events: none;
+            font-weight: 700;
+            opacity: 0.8;
+        }
+        
+        .cell-id {
+            position: absolute; top: 2px; left: 2px;
+            font-size: 0.3rem; opacity: 0.4; font-family: monospace;
+        }
+
+        /* VISTA NORMAL (CARRUSEL) */
+        #normal-view {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; justify-content: center; align-items: center;
+            transform-style: preserve-3d;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity var(--anim-speed) var(--anim-curve), transform var(--anim-speed) var(--anim-curve);
+        }
+
+        #normal-view.active {
+            pointer-events: auto;
+            opacity: 1;
+        }
+
+        .carousel-stage {
+            position: relative;
+            width: 60vw; height: 60vh;
+            display: flex; justify-content: center; align-items: center;
+            perspective: 2000px;
+        }
+
+        .card {
+            position: absolute;
+            width: 100%; height: 100%;
+            border: 2px solid var(--cyan);
+            background: rgba(0, 10, 15, 0.95);
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            box-shadow: 0 0 80px rgba(0, 243, 255, 0.1);
+            transition: transform 0.4s cubic-bezier(0.1, 0.7, 0.1, 1), opacity 0.4s, filter 0.4s;
+            backface-visibility: hidden;
+        }
+
+        .card h1 { font-family: 'Orbitron'; font-size: 4vw; margin: 0; letter-spacing: 0.5vw; text-shadow: 0 0 30px var(--cyan); text-transform: uppercase; }
+        .card p { font-size: 1vw; letter-spacing: 0.2vw; opacity: 0.7; margin-top: 2vh; font-family: monospace; }
+        
+        .card .btn {
+            margin-top: 5vh; padding: 1.5vh 4vw;
+            border: 1px solid var(--cyan); background: transparent;
+            color: var(--cyan); font-family: 'Orbitron'; letter-spacing: 0.2vw; font-size: 1vw;
+            cursor: none; 
+            transition: all 0.2s;
+            position: relative; overflow: hidden;
+        }
+        
+        .card .btn.btn-hover { background: rgba(0, 243, 255, 0.2); box-shadow: 0 0 40px var(--cyan); transform: scale(1.05); color: #fff; }
+        .card .btn.btn-active { background: var(--red); border-color: var(--red); color: #000; box-shadow: 0 0 60px var(--red); transform: scale(0.95); }
+
+        .corner { position: absolute; width: 2vw; height: 2vw; border-color: var(--cyan); border-style: solid; }
+        .tl { top: -1px; left: -1px; border-width: 3px 0 0 3px; }
+        .tr { top: -1px; right: -1px; border-width: 3px 3px 0 0; }
+        .bl { bottom: -1px; left: -1px; border-width: 0 0 3px 3px; }
+        .br { bottom: -1px; right: -1px; border-width: 0 3px 3px 0; }
+
+        /* PUNTERO */
+        #cursor {
+            position: absolute; width: 24px; height: 24px;
+            border: 2px solid var(--cyan); border-radius: 50%;
+            transform: translate(-50%, -50%); pointer-events: none; z-index: 2000;
+            transition: width 0.1s, height 0.1s, border-color 0.1s, background-color 0.1s;
+            mix-blend-mode: screen;
+            box-shadow: 0 0 15px var(--cyan);
+        }
+        #cursor::after {
+            content: ''; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            width: 4px; height: 4px; background: var(--cyan); border-radius: 50%;
+        }
+        
+        #cursor.fist {
+            width: 14px; height: 14px;
+            border-color: var(--red); background-color: rgba(255, 60, 0, 0.5);
+            box-shadow: 0 0 30px var(--red);
+        }
+        #cursor.fist::after { background: var(--red); }
+
+        #tether-line {
+            position: absolute; height: 2px; background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+            opacity: 0; pointer-events: none; z-index: 1500; transform-origin: left center;
+            box-shadow: 0 0 10px var(--cyan);
+            transition: opacity 0.2s;
+        }
+
+        #sys-msg {
+            position: absolute; bottom: 5vh; width: 100%; text-align: center;
+            font-size: 0.8rem; letter-spacing: 0.5vw; opacity: 0.6;
+            text-transform: uppercase; color: var(--cyan);
+            transition: opacity 0.5s;
+        }
+
+        video { display: none; }
+    </style>
+</head>
+<body>
+
+<div id="cursor"></div>
+<div id="tether-line"></div>
+
+<div id="interface-layer">
+    <div id="hawk-container">
+        <div id="hawk-grid"></div>
+    </div>
+    <div id="normal-view">
+        <div class="carousel-stage" id="carousel"></div>
+    </div>
+    <div id="sys-msg">XELCORE ONLINE // ESPERANDO COMANDO</div>
+</div>
+
+<video id="input_video"></video>
+
+<script>
+    /** XELCORE MK-VIII: SINGULAR LOGIC PROTOCOL **/
+
+    // --- GENERACIÓN DE MATRIZ DE DATOS ÚNICOS (100 NODOS) ---
+    const specialNode = { title: "SIE IEST", url: "https://sie.iest.edu.mx/SIE/Login/Securelogv4.php" };
+    const siteNames = [
+        "GOOGLE", "YOUTUBE", "GITHUB", "NOTION", "WIKIPEDIA", "CHATGPT", "AMAZON", "LINKEDIN", "X.COM", "REDDIT",
+        "STACKOVERFLOW", "MEDIUM", "FIGMA", "SPOTIFY", "NETFLIX", "DISCORD", "SLACK", "ZOOM", "DROPBOX", "TRELLO",
+        "ASANA", "MIRO", "CANVA", "DRIBBBLE", "BEHANCE", "ADOBE", "MICROSOFT", "APPLE", "VIMEO", "TWITCH",
+        "FACEBOOK", "INSTAGRAM", "EBAY", "PAYPAL", "STRIPE", "SHOPIFY", "BING", "YAHOO", "DUCKDUCKGO", "QUORA",
+        "PINTEREST", "TUMBLR", "WHATSAPP", "TELEGRAM", "TIKTOK", "SNAPCHAT", "PATREON", "ETSY", "WALMART", "TARGET",
+        "BESTBUY", "ALIEXPRESS", "ALIBABA", "BAIDU", "WEIBO", "TENCENT", "SONY", "NINTENDO", "SEGA", "IGN",
+        "GAMESPOT", "KOTAKU", "PCGAMER", "EUROGAMER", "ENGADGET", "GIZMODO", "ARSTECHNICA", "MASHABLE", "VICE", "VOX",
+        "HACKERNEWS", "PRODUCTHUNT", "NASA", "TED", "KHANACADEMY", "COURSERA", "UDEMY", "EDX", "DUOLINGO", "WOLFRAM",
+        "VERCEL", "NETLIFY", "HEROKU", "AWS", "GCLOUD", "AZURE", "DOCKER", "KUBERNETES", "LINUX", "UBUNTU",
+        "DEBIAN", "ARCHLINUX", "FEDORA", "CHROME", "FIREFOX", "SAFARI", "EDGE", "OPERA", "BRAVE"
+    ];
+
+    const nodes = [];
+    for(let i=0; i<100; i++) {
+        if(i === 44) nodes.push(specialNode);
+        else {
+            const name = siteNames[i] || `NODE_${i}`;
+            nodes.push({ title: name, url: `https://${name.toLowerCase().replace('.','')}.com` });
+        }
+    }
+
+    const gridEl = document.getElementById('hawk-grid');
+    nodes.forEach((node, i) => {
+        const cell = document.createElement('div');
+        cell.className = 'grid-cell';
+        cell.id = `cell-${i}`;
+        cell.innerHTML = `<div class="cell-id">${i.toString().padStart(2,'0')}</div><div class="cell-label">${node.title}</div>`;
+        gridEl.appendChild(cell);
+    });
+
+    // --- MOTOR DE ESTADOS ---
+    let viewMode = 'HAWK';
+    let lastTransitionTime = 0;
+    const TRANSITION_COOLDOWN = 2200;
+    let selectedIndex = 44; 
+    let carouselOffset = 0;
+    let targetOffset = 0;
+
+    // --- CURSOR Y SEGUIMIENTO ---
+    const cursor = document.getElementById('cursor');
+    const tether = document.getElementById('tether-line');
+    const sysMsg = document.getElementById('sys-msg');
+    
+    let smoothX = window.innerWidth/2, smoothY = window.innerHeight/2;
+    let isDualHand = false;
+    let isFist = false;
+
+    const videoElement = document.getElementById('input_video');
+    const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+    hands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.7, minTrackingConfidence: 0.7 });
+    hands.onResults(onHandResults);
+    
+    const cam = new Camera(videoElement, {
+        onFrame: async () => { await hands.send({image: videoElement}); },
+        width: 640, height: 480
+    });
+    cam.start();
+
+    function onHandResults(results) {
+        if (!results.multiHandLandmarks) return;
+        const handsFound = results.multiHandLandmarks.length;
+
+        if (handsFound > 0) {
+            const pHand = results.multiHandLandmarks[0];
+            const px = (1 - pHand[9].x) * window.innerWidth;
+            const py = pHand[9].y * window.innerHeight;
+            smoothX += (px - smoothX) * 0.25;
+            smoothY += (py - smoothY) * 0.25;
+
+            const wrist = pHand[0];
+            const tips = [8, 12, 16, 20].map(i => pHand[i]);
+            const avgDist = tips.reduce((acc, t) => acc + Math.hypot(t.x - wrist.x, t.y - wrist.y), 0) / 4;
+            isFist = avgDist < 0.18; 
+        }
+
+        isDualHand = handsFound === 2;
+        if (isDualHand) {
+            const h1 = results.multiHandLandmarks[0][9];
+            const h2 = results.multiHandLandmarks[1][9];
+            const x1 = (1 - h1.x) * window.innerWidth;
+            const y1 = h1.y * window.innerHeight;
+            const x2 = (1 - h2.x) * window.innerWidth;
+            const y2 = h2.y * window.innerHeight;
+            drawTether(x1, y1, x2, y2);
+        } else {
+            tether.style.opacity = 0;
+        }
+
+        updateLogic();
+    }
+
+    function drawTether(x1, y1, x2, y2) {
+        const len = Math.hypot(x2 - x1, y2 - y1);
+        const ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
+        tether.style.width = `${len}px`;
+        tether.style.left = `${x1}px`;
+        tether.style.top = `${y1}px`;
+        tether.style.transform = `rotate(${ang}deg)`;
+        tether.style.opacity = 0.4;
+    }
+
+    // --- LÓGICA DE CONTROL ---
+    function updateLogic() {
+        const now = Date.now();
+        const canSwitch = (now - lastTransitionTime) > TRANSITION_COOLDOWN;
+
+        if (viewMode === 'HAWK' && isDualHand && canSwitch) triggerTransition('NORMAL');
+        else if (viewMode === 'NORMAL' && isDualHand && canSwitch) triggerTransition('HAWK');
+
+        if (viewMode === 'HAWK') handleHawkInteraction();
+        else handleNormalInteraction();
+
+        if (!isLockedToCenter) {
+            cursor.style.left = `${smoothX}px`;
+            cursor.style.top = `${smoothY}px`;
+        }
+        cursor.className = isFist ? 'fist' : '';
+    }
+
+    function triggerTransition(targetMode) {
+        viewMode = targetMode;
+        lastTransitionTime = Date.now();
+        const hawkContainer = document.getElementById('hawk-container');
+        const normalView = document.getElementById('normal-view');
+
+        if (targetMode === 'NORMAL') {
+            sysMsg.innerText = "ACCEDIENDO A NODO...";
+            hawkContainer.style.transform = "scale(4) translateZ(200px)";
+            hawkContainer.style.opacity = "0";
+            normalView.style.display = 'flex';
+            requestAnimationFrame(() => {
+                normalView.classList.add('active');
+                normalView.style.transform = "scale(1) translateZ(0px)";
+            });
+            initCarousel();
+        } else {
+            sysMsg.innerText = "RESTAURANDO RETÍCULA...";
+            normalView.classList.remove('active');
+            normalView.style.transform = "scale(0.5) translateZ(-500px)";
+            hawkContainer.style.transform = "scale(1) translateZ(0px)";
+            hawkContainer.style.opacity = "1";
+        }
+    }
+
+    function handleHawkInteraction() {
+        document.querySelectorAll('.grid-cell').forEach(c => c.classList.remove('hovered'));
+        if (document.getElementById('hawk-container').style.opacity !== '0') {
+            const el = document.elementFromPoint(smoothX, smoothY);
+            const cell = el ? el.closest('.grid-cell') : null;
+            if (cell) {
+                cell.classList.add('hovered');
+                if (isFist && (Date.now() - lastTransitionTime) > TRANSITION_COOLDOWN) {
+                    selectedIndex = parseInt(cell.id.split('-')[1]);
+                    document.querySelectorAll('.selected').forEach(s => s.classList.remove('selected'));
+                    cell.classList.add('selected');
+                    triggerTransition('NORMAL');
+                }
+            }
+        }
+    }
+
+    let isLockedToCenter = false;
+    let lastFistState = false;
+
+    function handleNormalInteraction() {
+        const centerX = window.innerWidth / 2;
+        const centerY = window.innerHeight / 2;
+        const deltaX = smoothX - centerX;
+
+        // CINÉTICA DE DESPLAZAMIENTO (FAST AT CORNERS, ZERO IN CENTER AREA)
+        if (isFist) {
+            isLockedToCenter = true;
+            cursor.style.left = `${centerX}px`;
+            cursor.style.top = `${centerY}px`;
+            targetOffset = 0; 
+            
+            const activeBtn = document.querySelector('.card.center-card .btn');
+            if (activeBtn) {
+                activeBtn.classList.add('btn-active');
+                if (!lastFistState) window.open(nodes[selectedIndex].url, '_blank');
+            }
+        } 
+        else {
+            isLockedToCenter = false;
+            
+            // Lógica de Velocidad Diferencial
+            // El rectángulo central mide 60vw. 30vw a cada lado desde el centro.
+            const threshold = window.innerWidth * 0.25; // Zona de baja velocidad (25% del ancho)
+            const normalizedX = deltaX / centerX; // -1 a 1
+            
+            if (Math.abs(deltaX) < threshold) {
+                // Dentro del área del rectángulo: Velocidad exageradamente lenta (casi nula)
+                targetOffset = -(deltaX / 5000); 
+            } else {
+                // Fuera del área: Velocidad rápida exponencial
+                const speedFactor = Math.pow(Math.abs(normalizedX), 3); // Crecimiento cúbico
+                targetOffset = -(Math.sign(deltaX) * speedFactor * 2.5);
+            }
+            
+            const activeBtn = document.querySelector('.card.center-card .btn');
+            if (activeBtn) {
+                const rect = activeBtn.getBoundingClientRect();
+                if (smoothX > rect.left && smoothX < rect.right && smoothY > rect.top && smoothY < rect.bottom) {
+                    activeBtn.classList.add('btn-hover');
+                } else {
+                    activeBtn.classList.remove('btn-hover');
+                    activeBtn.classList.remove('btn-active');
+                }
+            }
+        }
+
+        carouselOffset += (targetOffset - carouselOffset) * 0.15;
+        lastFistState = isFist;
+        updateCarouselDOM();
+    }
+
+    function initCarousel() {
+        carouselOffset = 0; targetOffset = 0;
+        updateCarouselDOM();
+    }
+
+    function getCardHTML(index, isCenter) {
+        if (index < 0 || index >= nodes.length) return `<div class="card" style="opacity:0"></div>`;
+        const n = nodes[index];
+        const centerClass = isCenter ? 'center-card' : '';
+        return `
+            <div class="card ${centerClass}">
+                <div class="corner tl"></div><div class="corner tr"></div>
+                <div class="corner bl"></div><div class="corner br"></div>
+                <h1>${n.title}</h1>
+                <p>${n.url}</p>
+                <button class="btn">ACCEDER AL NODO</button>
+            </div>
+        `;
+    }
+
+    function updateCarouselDOM() {
+        const stage = document.getElementById('carousel');
+        stage.innerHTML = '';
+        const cards = [
+            { offset: -1, idx: selectedIndex - 1 },
+            { offset: 0, idx: selectedIndex },
+            { offset: 1, idx: selectedIndex + 1 }
+        ];
+
+        cards.forEach(c => {
+            const isCenter = c.offset === 0;
+            const el = document.createElement('div');
+            el.innerHTML = getCardHTML(c.idx, isCenter);
+            const card = el.firstElementChild; 
+            const spacing = 65; 
+            const relativePos = c.offset + carouselOffset; 
+            const dist = Math.abs(relativePos);
+            const scale = Math.max(0.8, 1 - (dist * 0.2));
+            const opacity = Math.max(0.0, 1 - (dist * 0.8));
+            const zIndex = 100 - Math.round(dist * 10);
+            const blur = dist * 10;
+            const xPos = relativePos * spacing; 
+            
+            card.style.transform = `translateX(${xPos}vw) scale(${scale}) translateZ(${-dist * 150}px) rotateY(${relativePos * -15}deg)`;
+            card.style.opacity = opacity;
+            card.style.zIndex = zIndex;
+            card.style.filter = `blur(${blur}px) brightness(${1 - dist*0.1})`;
+            stage.appendChild(card);
+        });
+        
+        if (carouselOffset < -0.8) {
+            selectedIndex++; carouselOffset += 1; targetOffset += 1;
+        } else if (carouselOffset > 0.8) {
+            selectedIndex--; carouselOffset -= 1; targetOffset -= 1;
+        }
+        
+        if(selectedIndex < 0) selectedIndex = 0;
+        if(selectedIndex >= nodes.length) selectedIndex = nodes.length - 1;
+    }
+</script>
+</body>
+</html>
